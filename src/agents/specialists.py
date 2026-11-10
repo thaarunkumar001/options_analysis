@@ -5,14 +5,11 @@ from .prompts import (
     TECHNICAL_ANALYST_SYSTEM,
     OPTIONS_ANALYST_SYSTEM,
     MARKET_REGIME_SYSTEM,
-    BULL_RESEARCHER_SYSTEM,
-    BEAR_RESEARCHER_SYSTEM,
     TRADER_PROPOSAL_SYSTEM,
     RISK_MANAGER_SYSTEM
 )
 from .schemas import (
     AnalystReport,
-    ResearchDebateReport,
     TraderProposal,
     RiskManagerReview
 )
@@ -46,24 +43,8 @@ class SpecialistAgents:
         report.agent_name = "Market Regime Analyst"
         return report
 
-    def run_bull_researcher(self, analyst_reports: list) -> ResearchDebateReport:
-        user_prompt = f"Analyst Findings:\n{analyst_reports}"
-        report = self.llm.call_structured(
-            BULL_RESEARCHER_SYSTEM, user_prompt, ResearchDebateReport, model_name=self.llm.model_researcher
-        )
-        report.role = "BULL_RESEARCHER"
-        return report
-
-    def run_bear_researcher(self, analyst_reports: list) -> ResearchDebateReport:
-        user_prompt = f"Analyst Findings:\n{analyst_reports}"
-        report = self.llm.call_structured(
-            BEAR_RESEARCHER_SYSTEM, user_prompt, ResearchDebateReport, model_name=self.llm.model_researcher
-        )
-        report.role = "BEAR_RESEARCHER"
-        return report
-
     def run_trader_agent(self, context: Dict[str, Any]) -> TraderProposal:
-        user_prompt = f"Synthesize Analysts & Researchers to propose an action:\n{context}"
+        user_prompt = f"Synthesize Analysts to propose an action:\n{context}"
         return self.llm.call_structured(
             TRADER_PROPOSAL_SYSTEM, user_prompt, TraderProposal, model_name=self.llm.model_trader
         )

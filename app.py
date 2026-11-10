@@ -17,7 +17,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-# Custom Styling for Modern Financial Terminal Look
+# Custom Styling for Financial Terminal
 st.markdown("""
 <style>
     .metric-card {
@@ -43,21 +43,48 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# Sidebar: System Controls & Engine Status
+# Sidebar: Controls, Engine Status & Multimodal Uploaders
 with st.sidebar:
     st.header("⚙️ Engine Configuration")
     llm_client = LLMClient()
     
     if llm_client.is_configured():
         st.success(f"🟢 **Models Configured & Active**")
-        st.caption(f"• Analysts: `{llm_client.model_analyst}`\n• Researchers: `{llm_client.model_researcher}`\n• Trader/Risk: `{llm_client.model_trader}`")
+        st.caption(f"• Analysts: `{llm_client.model_analyst}`\n• Trader/Risk: `{llm_client.model_trader}`")
     else:
-        st.warning("🟠 **Safe Fallback Active**\nAdd `GOOGLE_API_KEY` to `.env` to enable multi-agent debate.")
-    
+        st.warning("🟠 **Safe Fallback Active**\nAdd `GOOGLE_API_KEY` to `.env` to enable live multi-agent debate.")
+
     st.markdown("---")
-    st.subheader("Data Provider")
-    st.info("📡 **Feed:** Yahoo Finance (`^NSEI`)\n⏱️ **Interval:** 5-minute candles\n🛡️ **Execution:** Read-only (Blocked)")
+    st.subheader("📡 Live Visual Feed (Screenshots)")
     
+    chart_upload = st.file_uploader(
+        "1. Upload Live 5m Chart (TradingView / Broker)",
+        type=["png", "jpg", "jpeg"],
+        help="Upload a screenshot of your live 5m Nifty chart. Overrides delayed Yahoo data with real-time price, VWAP, and EMAs."
+    )
+    if chart_upload:
+        st.image(chart_upload, caption="Live 5m Chart Loaded", use_container_width=True)
+
+    options_upload = st.file_uploader(
+        "2. Upload Option Chain (Sensibull / NSE / Zerodha)",
+        type=["png", "jpg", "jpeg"],
+        help="Upload a screenshot of the option chain. Gemini Vision extracts PCR, strike OI buildups, and support/resistance."
+    )
+    if options_upload:
+        st.image(options_upload, caption="Option Chain Loaded", use_container_width=True)
+
+    st.markdown("---")
+    st.subheader("🔌 Data Connectors")
+    st.info("📡 **Active Feed:** " + ("Live Screenshots" if (chart_upload or options_upload) else "Yahoo Finance (Fallback)"))
+    st.caption("⚡ **Zerodha Kite Connect:** Staged in `provider.py`. Ready to activate whenever you add your Kite credentials.")
+
+    st.markdown("---")
+    simulation_mode = st.toggle(
+        "Simulation Mode (Bypass Stale Filter)",
+        value=False,
+        help="Enable when testing outside market hours without live screenshots."
+    )
+
     st.markdown("---")
     st.caption("🛡️ **Safety Guardrail:** Automated order placement is permanently disabled. Human verification is required for all trade execution.")
 
@@ -70,18 +97,18 @@ top_col1, top_col2, top_col3, top_col4 = st.columns(4)
 with top_col1:
     st.metric("Primary Instrument", "NIFTY 50", "^NSEI")
 with top_col2:
-    st.metric("Strategy Focus", "Intraday Options", "Momentum & Reversal")
+    st.metric("Chart Feed", "Live Screenshot" if chart_upload else "Yahoo Finance")
 with top_col3:
-    st.metric("Multi-Agent Consensus", "Parallel Graph", "3 Analysts + 2 Researchers")
+    st.metric("Options Feed", "Live Screenshot" if options_upload else "Yahoo Finance")
 with top_col4:
-    st.metric("Risk Governance", "Deterministic ATR", "Hard Pass/Fail Rules")
+    st.metric("Multi-Agent Engine", "Parallel Graph", "3 Analysts + Trader")
 
 st.markdown("---")
 
 # Main Action Button with Live Progress Bar
 run_col, _ = st.columns([2, 1])
 with run_col:
-    trigger_analysis = st.button("🚀 Analyze Latest Nifty 5m Candle & Generate Setup", use_container_width=True)
+    trigger_analysis = st.button("🚀 Analyze Inputs & Generate Setup", use_container_width=True)
 
 if trigger_analysis:
     progress_bar = st.progress(0)
@@ -91,8 +118,23 @@ if trigger_analysis:
         progress_bar.progress(pct)
         status_text.markdown(f"⏳ **Step [{pct}%]:** *{msg}*")
 
+    chart_bytes = chart_upload.getvalue() if chart_upload else None
+    chart_mime = chart_upload.type if chart_upload else "image/png"
+
+    options_bytes = options_upload.getvalue() if options_upload else None
+    options_mime = options_upload.type if options_upload else "image/png"
+
     pipeline = ResearchGraphPipeline(llm_client=llm_client)
-    state = pipeline.run("NIFTY", "^NSEI", progress_callback=update_progress)
+    state = pipeline.run(
+        symbol="NIFTY",
+        ticker="^NSEI",
+        chart_bytes=chart_bytes,
+        chart_mime=chart_mime,
+        options_bytes=options_bytes,
+        options_mime=options_mime,
+        simulation_mode=simulation_mode,
+        progress_callback=update_progress
+    )
     st.session_state["latest_state"] = state
     save_signal(state.model_dump())
 
@@ -126,9 +168,9 @@ if "latest_state" in st.session_state:
         <div class="trade-box" style="background-color: {box_bg}; border: 2px solid {box_border};">
             <h2 style="color: {box_border}; margin: 0;">{badge_text}</h2>
             <p style="margin: 6px 0 0 0; color: #cbd5e1; font-size: 0.95rem;">
-                <b>Index Snapshot:</b> {f.close if f else 'N/A'} | 
-                <b>Feed Timestamp:</b> {q.data_timestamp if q else 'N/A'} | 
-                <b>Data Quality:</b> <code>{q.quality.value if q else 'N/A'}</code>
+                <b>Index Price:</b> {f.close if f else 'N/A'} | 
+                <b>Feed Source:</b> {q.source if q else 'N/A'} | 
+                <b>Data Quality:</b> <code>{'GOOD (Live Screenshot)' if chart_upload else (q.quality.value if q else 'N/A')}</code>
             </p>
         </div>
     """, unsafe_allow_html=True)
@@ -152,19 +194,35 @@ if "latest_state" in st.session_state:
     for r in state.summary_reasons:
         st.markdown(f"- {r}")
 
-    # 3. Technical Indicator Grid
-    st.markdown("---")
-    st.subheader("📊 5-Minute Technical Indicators")
-    if f:
-        m1, m2, m3, m4, m5, m6 = st.columns(6)
-        m1.metric("VWAP", f.vwap or "N/A", delta=f"{round(f.close - f.vwap, 1)} pts" if f.vwap else None)
-        m2.metric("Supertrend", f"{f.supertrend}", f"{f.supertrend_direction}")
-        m3.metric("RSI (14)", f.rsi_14 or "N/A")
-        m4.metric("ATR (14)", f"{f.atr_14} pts" if f.atr_14 else "N/A")
-        m5.metric("Fast EMAs (9 / 21)", f"{f.ema_9} / {f.ema_21}")
-        m6.metric("Trend EMA (50)", f.ema_50 or "N/A")
+    # 3. Vision Extracted Live Cards
+    if state.vision_chart_data and state.vision_chart_data.detected:
+        st.markdown("---")
+        st.subheader("📈 Vision Extracted 5m Chart Insights")
+        vc = state.vision_chart_data
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Live Close Detected", vc.current_price or "N/A")
+        c2.metric("VWAP Position", vc.vwap_relation)
+        c3.metric("Supertrend Status", vc.supertrend_status)
+        c4.metric("Chart Bias", vc.trend_bias)
+        st.caption(f"**Price Action Summary:** {vc.price_action_summary}")
 
-    # 4. Multi-Agent Deliberation Workspace
+    if state.vision_option_data and state.vision_option_data.detected:
+        st.markdown("---")
+        st.subheader("👁️ Vision Extracted Option Chain Insights")
+        vo = state.vision_option_data
+        vcol1, vcol2, vcol3, vcol4 = st.columns(4)
+        vcol1.metric("Platform", vo.source_platform or "Detected")
+        vcol2.metric("PCR", vo.pcr or "N/A")
+        vcol3.metric("ATM Strike", vo.atm_strike or "N/A")
+        vcol4.metric("Derivatives Bias", vo.bias)
+        
+        st.caption(f"**Key Derivative Takeaway:** {vo.key_takeaway}")
+        if vo.call_oi_build_up_strikes:
+            st.write(f"🛑 **Resistance (Heavy Call Writing):** {', '.join(vo.call_oi_build_up_strikes)}")
+        if vo.put_oi_build_up_strikes:
+            st.write(f"🟢 **Support (Heavy Put Writing):** {', '.join(vo.put_oi_build_up_strikes)}")
+
+    # 4. Multi-Agent Workspace
     st.markdown("---")
     st.subheader("🧠 Multi-Agent Analysis Workspace")
     tab_agents, tab_risk = st.tabs(["Specialist Analysts (Parallel)", "🛡️ Independent Risk Officer"])

@@ -4,10 +4,13 @@ import os
 import re
 from typing import Type, TypeVar, Optional
 from concurrent.futures import ThreadPoolExecutor
-from dotenv import load_dotenv
 from pydantic import BaseModel
 
-load_dotenv()
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -21,8 +24,8 @@ class LLMClient:
         
         # Dedicated model per agent tier (falls back to defaults if not specified)
         self.model_analyst = os.getenv("MODEL_ANALYST", "gemini-3.1-flash-lite")
-        self.model_researcher = os.getenv("MODEL_RESEARCHER", "gemma-4-26b-a4b-it")
-        self.model_trader = os.getenv("MODEL_TRADER", "gemma-4-31b-it")
+        self.model_researcher = os.getenv("MODEL_RESEARCHER", "gemini-3.1-flash-lite")
+        self.model_trader = os.getenv("MODEL_TRADER", "gemini-3.1-flash-lite")
 
         self._client = None
         if self.api_key and not self.api_key.startswith("your_"):
@@ -92,14 +95,6 @@ class LLMClient:
                 key_observations=[msg],
                 risks_or_uncertainties=["Model fallback active."],
                 missing_data_notes=["Fallback triggered."]
-            )
-        elif name == "ResearchDebateReport":
-            return schema_class(
-                role="FALLBACK_RESEARCH",
-                core_thesis=msg,
-                supporting_arguments=[],
-                counter_arguments_to_opposing_view=[],
-                invalidation_criteria=["Fallback triggered."]
             )
         elif name == "TraderProposal":
             return schema_class(
